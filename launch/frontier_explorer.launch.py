@@ -1,4 +1,4 @@
-# Copyright 2026 Sergei Grichine
+# Copyright 2026 James Phelan
 # SPDX-License-Identifier: Apache-2.0
 
 """Launch the Python frontier explorer with an optional robot profile."""

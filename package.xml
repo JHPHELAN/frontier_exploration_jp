@@ -3,8 +3,8 @@
 <package format="3">
   <name>frontier_exploration_jp</name>
   <version>0.0.0</version>
-  <description>Python package for frontier exploration on ROS 2 Lyrical.</description>
-  <maintainer email="slg@quakemap.com">Sergei Grichine</maintainer>
+  <description>Python package for frontier exploration on ROS 2 Jazzy and Lyrical.</description>
+  <maintainer email="jhphelan@hal-pc.org">James Phelan</maintainer>
   <license>Apache-2.0</license>
 
   <exec_depend>ament_index_python</exec_depend>

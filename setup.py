@@ -15,9 +15,9 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='Sergei Grichine',
-    maintainer_email='slg@quakemap.com',
-    description='Python package for frontier exploration on ROS 2 Lyrical.',
+    maintainer='James Phelan',
+    maintainer_email='jhphelan@hal-pc.org',
+    description='Python package for frontier exploration on ROS 2 Jazzy and Lyrical.',
     license='Apache-2.0',
     extras_require={
         'test': [
