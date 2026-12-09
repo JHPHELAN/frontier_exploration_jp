@@ -4,7 +4,7 @@
 """
 Find lidar-map frontiers and send reachable goals to Nav2.
 
-From a sourced ROS 2 Lyrical workspace, with SLAM, TF and Nav2 available, run:
+From a sourced ROS 2 Jazzy or Lyrical workspace, with SLAM, TF and Nav2 available, run:
 
     ros2 launch frontier_exploration_jp frontier_explorer.launch.py use_sim_time:=true
 
@@ -20,7 +20,7 @@ import signal
 import time
 
 from geometry_msgs.msg import PoseStamped
-from nav2_simple_commander.robot_navigator import BasicNavigator, RunningTask, TaskResult
+from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav_msgs.msg import OccupancyGrid
 import rclpy
 from rclpy.duration import Duration
@@ -31,6 +31,12 @@ from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
+
+try:
+    from nav2_simple_commander.robot_navigator import RunningTask
+except ImportError:
+    # Jazzy (Nav2 1.3): goToPose() returns a bool and the navigator tracks one task itself.
+    RunningTask = None
 
 
 Cell = tuple[int, int]
@@ -279,10 +285,15 @@ class FrontierExplorer(Node):
             f'Sending goal x={best.x:.2f}, y={best.y:.2f}, yaw={approach_yaw:.2f}'
         )
         task = self.navigator.goToPose(goal)
+        if RunningTask is None:
+            task = task or None  # Jazzy returns True/False instead of a task handle
         self.active_goal = best
         if task is None:
-            error_code, error_message = self.navigator.getTaskError()
-            self.get_logger().warning(f'Goal rejected ({error_code}): {error_message}')
+            if RunningTask is None:
+                self.get_logger().warning('Goal rejected by Nav2')
+            else:
+                error_code, error_message = self.navigator.getTaskError()
+                self.get_logger().warning(f'Goal rejected ({error_code}): {error_message}')
             self._finalize_active_goal(TaskResult.FAILED)
             return
         self.active_task = task
@@ -323,7 +334,7 @@ class FrontierExplorer(Node):
         assert self.navigator is not None
         assert self.active_task is not None
         assert self.active_goal_start is not None
-        if self.navigator.isTaskComplete(self.active_task):
+        if self._task_complete():
             result = self.navigator.getResult()
             if self.operator_cancel and result == TaskResult.CANCELED:
                 self._clear_active_goal()
@@ -338,6 +349,12 @@ class FrontierExplorer(Node):
         if (now - self.active_goal_start).nanoseconds / 1e9 > self.goal_timeout_sec:
             self.get_logger().warning('Goal timed out. Canceling.')
             self._cancel_goal(operator_cancel=False)
+
+    def _task_complete(self) -> bool:
+        assert self.navigator is not None
+        if RunningTask is None:
+            return self.navigator.isTaskComplete()
+        return self.navigator.isTaskComplete(self.active_task)
 
     def _cancel_goal(self, operator_cancel: bool) -> None:
         if self.active_task is None or self.navigator is None:
@@ -360,7 +377,7 @@ class FrontierExplorer(Node):
             self._cancel_goal(operator_cancel=True)
             if self.navigator is not None and self.active_task is not None:
                 deadline = time.monotonic() + 2.0
-                while not self.navigator.isTaskComplete(self.active_task):
+                while not self._task_complete():
                     if time.monotonic() >= deadline:
                         self.get_logger().warning('Nav2 goal cancellation is still pending')
                         break
@@ -763,19 +780,22 @@ def main(args: list[str] | None = None) -> None:
         exit_requested = True
 
     # Delay context shutdown until Simple Commander has sent the cancellation.
-    with rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO):
-        previous = {
-            sig: signal.signal(sig, request_exit) for sig in (signal.SIGINT, signal.SIGTERM)
-        }
+    # Plain init/shutdown: rclpy.init() is not a context manager on Jazzy.
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    previous = {
+        sig: signal.signal(sig, request_exit) for sig in (signal.SIGINT, signal.SIGTERM)
+    }
+    try:
+        node = FrontierExplorer()
         try:
-            node = FrontierExplorer()
-            try:
-                node.run(lambda: exit_requested)
-            finally:
-                node.close()
+            node.run(lambda: exit_requested)
         finally:
-            for sig, handler in previous.items():
-                signal.signal(sig, handler)
+            node.close()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':
